@@ -8,7 +8,7 @@
   let ownTex, stTex, ownDirty = true;
   let pcol = [], bodyMats = [], geo = {}, mats = {}, T = {};
   const C = { tx: 0, tz: .6, d: 30, p: 1.02, y: 0 }, G = { ...C };
-  let shakeA = 0, menu = false, home = null, homeTimer = 0, time = 0;
+  let orbit = 0, shakeA = 0, menu = false, home = null, homeTimer = 0, time = 0;
   const dispOwn = [], dispArm = [];
 
   const w2 = (px, py) => new THREE.Vector3((px / M.W - .5) * BW, 0, (py / M.H - .5) * BH);
@@ -204,8 +204,9 @@
       col*=.5+.62*df+.18*NN.y;
       col+=vec3(1.,.95,.85)*smoothstep(.13,.3,vW.y)*.05;
       float lum=dot(col,vec3(.3,.59,.11));
-      col=mix(col,o.rgb*(.45+lum*1.05),.58*o.a);
-      col=mix(col,o.rgb*1.15,o.a*.5*exp(-d*.4));
+      col=mix(col,o.rgb*(.55+lum*.9),.2*o.a);
+      float band=1.-smoothstep(1.6,4.2,d);
+      col=mix(col,o.rgb*1.2,o.a*(.85*band+.18*exp(-d*.25)));
       col*=.96+.08*vn(vW.xz*38.);
       col+=vec3(1.,.95,.8)*st.r*.14;
       col=mix(col,vec3(1.,.86,.45),st.g*exp(-d*.28)*.85);
@@ -407,7 +408,7 @@
     addP(sp, life, (o, k, dt) => { o.position.y += rise * dt * (1 - k * .6); o.position.x += vx * dt; o.position.z += vz * dt; const sc = s * (.35 + k * 1.4); o.scale.set(sc, sc, 1); o.material.opacity = (dark ? .75 : .5) * Math.min(1, k * 6) * (1 - k); o.material.rotation = r0 + k * .6; }, delay);
   }
   SC.explosion = function (pos, s = 1, big = false) {
-    flash.position.set(pos.x, .5, pos.z); flash.intensity = big ? 14 : 8; flash.distance = big ? 7 : 4.5;
+    flash.position.set(pos.x, pos.y + .5, pos.z); flash.intensity = big ? 14 : 8; flash.distance = big ? 7 : 4.5;
     const n = big ? 22 : 12;
     for (let i = 0; i < n; i++) {
       const sp = sprite(T.fire, true), dir = new THREE.Vector3(rnd(-1, 1), rnd(.3, 1.3), rnd(-1, 1)).normalize().multiplyScalar(rnd(.4, 1.3) * s * (big ? 1.4 : 1));
@@ -417,7 +418,7 @@
     for (let i = 0; i < n * 1.2; i++) {
       const sp = sprite(T.spark, true), v = new THREE.Vector3(rnd(-1, 1), rnd(.8, 2.2), rnd(-1, 1)).multiplyScalar(s * rnd(.8, 1.6));
       sp.position.copy(pos); const sz = rnd(.03, .07) * s;
-      addP(sp, rnd(.5, 1.1), (o, k, dt) => { v.y -= 4.5 * dt; o.position.addScaledVector(v, dt); if (o.position.y < .01) { o.position.y = .01; v.y *= -.3; v.x *= .5; v.z *= .5; } o.scale.set(sz, sz, 1); o.material.opacity = 1 - k; });
+      addP(sp, rnd(.5, 1.1), (o, k, dt) => { v.y -= 4.5 * dt; o.position.addScaledVector(v, dt); const gy = hAt(o.position.x, o.position.z) + .01; if (o.position.y < gy) { o.position.y = gy; v.y *= -.3; v.x *= .5; v.z *= .5; } o.scale.set(sz, sz, 1); o.material.opacity = 1 - k; });
     }
     for (let i = 0; i < (big ? 12 : 7); i++) { const q = pos.clone().add(new THREE.Vector3(rnd(-.15, .15) * s, .1, rnd(-.15, .15) * s)); smokePuff(q, rnd(.6, 1.1) * s * (big ? 1.5 : 1), rnd(2.2, 3.6), true, rnd(.1, .35), rnd(.25, .5)); }
     const ring = new THREE.Mesh(new THREE.RingGeometry(.85, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
@@ -430,6 +431,47 @@
     window.SFX && SFX.boom(big);
   };
   function shake(a) { shakeA = Math.max(shakeA, a * Math.min(1, C.d / 10 + .3)); }
+  // zolle di terra e sassi che saltano all'impatto
+  const dirtGeo = new THREE.BoxGeometry(.03, .022, .026), dirtMats = [0x4a3a28, 0x5e4a33, 0x2e2620, 0x6b5a44].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 1 }));
+  function dirt(pos, s, n = 10) {
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Mesh(dirtGeo, dirtMats[i % 4]); m.position.copy(pos); m.position.y += .03; const k0 = rnd(.5, 1.4) * s;
+      m.scale.setScalar(rnd(.35, .9) * Math.max(.6, s)); const v = new THREE.Vector3(rnd(-1, 1) * .9, rnd(1.2, 2.4), rnd(-1, 1) * .9).multiplyScalar(k0); const rv = new THREE.Vector3(rnd(-12, 12), rnd(-12, 12), rnd(-12, 12));
+      addP(m, rnd(1.2, 1.8), (o, k, dt) => {
+        v.y -= 7 * dt; o.position.addScaledVector(v, dt); o.rotation.x += rv.x * dt; o.rotation.z += rv.z * dt;
+        const gy = hAt(o.position.x, o.position.z) + .01; if (o.position.y < gy) { o.position.y = gy; v.multiplyScalar(.3); v.y = Math.abs(v.y) * .4; rv.multiplyScalar(.5); }
+        if (k > .8) o.scale.multiplyScalar(.9);
+      });
+    }
+    // nube di polvere bassa
+    for (let i = 0; i < 5; i++) { const sp = sprite(T.smoke, false, 0x8a7a62); sp.position.set(pos.x + rnd(-.08, .08), pos.y + .04, pos.z + rnd(-.08, .08)); const r0 = rnd(0, 6), vx = rnd(-.25, .25), vz = rnd(-.25, .25), sz = rnd(.4, .7) * s;
+      addP(sp, rnd(1.6, 2.6), (o, k, dt) => { o.position.x += vx * dt * (1 - k); o.position.z += vz * dt * (1 - k); o.position.y += .05 * dt; const sc = sz * (.4 + k * 1.6); o.scale.set(sc, sc * .7, 1); o.material.opacity = .55 * Math.min(1, k * 5) * (1 - k); o.material.rotation = r0 + k * .4; }); }
+  }
+  // unità distrutta: rottame annerito che brucia e fuma, poi sprofonda
+  const charMat = new THREE.MeshStandardMaterial({ color: 0x17130f, roughness: .9, metalness: .3 });
+  function wreck(pos, kind, s) {
+    const p0 = new THREE.Vector3(pos.x, hAt(pos.x, pos.z), pos.z), life = 7.5;
+    if (kind !== 'inf') {
+      const w = unit(kind || 'tank', 0); w.traverse(o => { if (o.isMesh && o.material !== mats.shadow) o.material = charMat; });
+      w.scale.setScalar(.82 * s); w.position.copy(p0); w.rotation.set(rnd(-.25, .25), rnd(0, 6.28), rnd(-.3, .3));
+      if (w.userData.tur) { w.userData.tur.rotation.y = rnd(-1.2, 1.2); w.userData.tur.rotation.z = rnd(-.4, .1); w.userData.tur.position.y += rnd(.02, .06); }
+      addP(w, life, (o, k) => { if (k > .8) o.position.y = p0.y - (k - .8) / .2 * .2 * s; });
+    }
+    const fire = sprite(T.fire, true), fs = (kind === 'inf' ? .18 : .32) * s; fire.position.set(p0.x, p0.y + .08 * s, p0.z);
+    let sm = 0;
+    addP(fire, life, (o, k, dt) => {
+      const f = (1 - k) * (.75 + .25 * Math.sin(time * 31 + k * 9) * Math.sin(time * 17));
+      o.scale.set(fs * f * 1.1, fs * f * 1.5, 1); o.material.opacity = Math.min(1, (1 - k) * 1.6);
+      sm += dt; if (sm > .14 && k < .9) { sm = 0; smokePuff(new THREE.Vector3(p0.x + rnd(-.03, .03), p0.y + .12 * s, p0.z + rnd(-.03, .03)), rnd(.35, .55) * s * (1.2 - k), rnd(2.2, 3.2), true, 0, rnd(.35, .55)); }
+    });
+  }
+  // foschia di battaglia sopra i due territori
+  function haze(a, b, dur) {
+    for (let i = 0; i < 8; i++) {
+      const c = i % 2 ? a : b, sp = sprite(T.smoke, false, 0xa49c90); sp.position.set(c.x + rnd(-.6, .6), c.y + rnd(.08, .25), c.z + rnd(-.4, .4)); const r0 = rnd(0, 6), sz = rnd(1, 1.8), vx = rnd(-.06, .06);
+      addP(sp, dur, (o, k, dt) => { o.position.x += vx * dt; const sc = sz * (.7 + k * .6); o.scale.set(sc, sc * .55, 1); o.material.opacity = .22 * Math.min(1, k * 4) * Math.min(1, (1 - k) * 3); o.material.rotation = r0 + k * .3; }, i * .15);
+    }
+  }
   function muzzle(tank) {
     const p = new THREE.Vector3(); tank.userData.tip.getWorldPosition(p);
     const fs = tank.userData.fs || 1; const sp = sprite(T.fire, true); sp.position.copy(p); const sz = .32 * tank.scale.x * fs;
@@ -443,11 +485,12 @@
   }
   function shell(from, to, dur) {
     return new Promise(res => {
-      const sp = sprite(T.spark, true, 0xffe6a0); sp.scale.set(.12, .12, 1);
-      const h = Math.min(1.6, from.distanceTo(to) * .22 + .15); let tr = 0;
+      const sp = sprite(T.spark, true, 0xffe6a0); sp.scale.set(.14, .14, 1);
+      const h = Math.min(.9, from.distanceTo(to) * .1 + .06); let tr = 0;
       addP(sp, dur / 1000, (o, k, dt) => {
         o.position.lerpVectors(from, to, k); o.position.y += Math.sin(k * Math.PI) * h;
-        tr += dt; if (tr > .025) { tr = 0; const q = o.position.clone(); const s2 = sprite(T.smoke, false, 0xbbb4a8); s2.position.copy(q); addP(s2, .7, (oo, kk) => { const sc = .08 + kk * .25; oo.scale.set(sc, sc, 1); oo.material.opacity = .35 * (1 - kk); }); }
+        tr += dt; if (tr > .016) { tr = 0; const q = o.position.clone(); const s2 = sprite(T.smoke, false, 0xbbb4a8); s2.position.copy(q); addP(s2, .9, (oo, kk) => { const sc = .06 + kk * .3; oo.scale.set(sc, sc, 1); oo.material.opacity = .4 * (1 - kk); });
+          const t2 = sprite(T.spark, true, 0xffb060); t2.position.copy(q); addP(t2, .12, (oo, kk) => { const sc = .1 * (1 - kk); oo.scale.set(sc, sc, 1); oo.material.opacity = 1 - kk; }); }
         if (k > .97) res();
       });
       setTimeout(res, dur + 60);
@@ -461,8 +504,11 @@
     let dust = 0;
     await new Promise(res => (setTimeout(res, dur + 400), addP(k, dur / 1000, (o, q, dt) => {
       const e = q < .5 ? 2 * q * q : 1 - Math.pow(-2 * q + 2, 2) / 2;
-      o.position.set(A.x + dx * e, Math.abs(Math.sin(q * 40)) * .006, A.z + (B.z - A.z) * e);
-      if (o.position.x > BW / 2) o.position.x -= BW; if (o.position.x < -BW / 2) o.position.x += BW;
+      let px = A.x + dx * e; const pz = A.z + (B.z - A.z) * e;
+      if (px > BW / 2) px -= BW; if (px < -BW / 2) px += BW;
+      const gy = hAt(px, pz), ux = Math.cos(o.rotation.y) * .12, uz = -Math.sin(o.rotation.y) * .12;
+      o.position.set(px, gy + Math.abs(Math.sin(q * 40)) * .006, pz);
+      o.rotation.z = Math.atan2(hAt(px + ux, pz + uz) - hAt(px - ux, pz - uz), .24) * .8;
       dust += dt; if (dust > .06) { dust = 0; smokePuff(o.position.clone().add(new THREE.Vector3(0, .03, 0)), .25 * o.scale.x, .9, false, 0, .15); }
       if (q > .985) res();
     })));
@@ -512,7 +558,16 @@
         if (!home) home = { ...G };
         let dx = D.pos.x - A.pos.x; if (Math.abs(dx) > BW / 2) dx -= Math.sign(dx) * BW;
         const sep = Math.hypot(dx, D.pos.z - A.pos.z);
-        G.tx = A.pos.x + dx / 2; G.tz = (A.pos.z + D.pos.z) / 2 + .4; G.d = Math.max(4.2, Math.min(12, sep * 1.5 + 3)); G.p = .62;
+        G.tx = A.pos.x + dx / 2; G.tz = (A.pos.z + D.pos.z) / 2 + .3; G.d = Math.max(3.4, Math.min(10, sep * 1.25 + 2.2)); G.p = .46;
+        G.y = (Math.random() < .5 ? -1 : 1) * rnd(.25, .5); orbit = (G.y > 0 ? -1 : 1) * .05;
+      }
+      // gli attaccanti avanzano verso il confine
+      let adx = D.pos.x - A.pos.x; if (Math.abs(adx) > BW / 2) adx -= Math.sign(adx) * BW;
+      const al = Math.hypot(adx, D.pos.z - A.pos.z) || 1, adv = Math.min(.35, al * .12), ax = adx / al * adv, az = (D.pos.z - A.pos.z) / al * adv, a0 = A.holder.position.clone();
+      if (!fast) {
+        haze(A.pos, D.pos, 6);
+        window.SFX && SFX.engine(.9);
+        await new Promise(res => { addP(new THREE.Object3D(), .8, (o, k) => { const e = k * k * (3 - 2 * k); A.holder.position.set(a0.x + ax * e, hAt(a0.x + ax * e, a0.z + az * e), a0.z + az * e); if (k > .97) res(); }); setTimeout(res, 900); });
       }
       aim(e.f, e.t); aim(e.t, e.f);
       const dice = SC.hooks.dice ? SC.hooks.dice(e, fast) : Promise.resolve();
@@ -523,11 +578,17 @@
         const tank = sh.tanks[i % Math.max(1, sh.tanks.length)];
         if (tank) {
           const from = muzzle(tank), to = nearTankPos(tg);
-          shell(from, to, fast ? 220 : 380).then(() => SC.explosion(to, Math.max(.6, tv[tg].s * .9), false));
-        } else SC.explosion(nearTankPos(tg), .8, false);
+          const vt = tv[tg], vk = vt.tanks[Math.max(0, vt.tanks.length - 1 - (i % Math.max(1, vt.tanks.length)))], kind = vk ? vk.userData.kind : 'tank';
+          shell(from, to, fast ? 180 : 300).then(() => {
+            SC.explosion(to, Math.max(.6, vt.s * .9), false); dirt(to, vt.s, fast ? 5 : 12);
+            if (!fast) setTimeout(() => wreck(to, kind, vt.s), 120);
+          });
+        } else { const q = nearTankPos(tg); SC.explosion(q, .8, false); dirt(q, tv[tg].s, 8); }
         await wait(fast ? 110 : 280);
       }
-      await wait(fast ? 260 : 480);
+      await wait(fast ? 260 : 650);
+      if (!fast) await new Promise(res => { addP(new THREE.Object3D(), .6, (o, k) => { const e2 = 1 - k * k * (3 - 2 * k); A.holder.position.set(a0.x + ax * e2, hAt(a0.x + ax * e2, a0.z + az * e2), a0.z + az * e2); if (k > .97) res(); }); setTimeout(() => { A.holder.position.copy(a0); res(); }, 700); });
+      orbit = 0;
       dispArm[e.f] = e.fa; dispArm[e.t] = e.ta; refresh(e.f); refresh(e.t);
       if (e.c) {
         const p = D.pos.clone(); SC.explosion(p, Math.max(.9, D.s * 1.2), true);
@@ -538,7 +599,8 @@
         const ci = M.contOf(e.t), ct = ci >= 0 ? M.CONTS[ci].t : [];
         if (!fast && ct.length && ct.every(j => dispOwn[j] === e.p)) { if (SC.hooks.cont) SC.hooks.cont(ci, e.p); await flyover(ci, e.p, cine); }
       }
-      if (cine && !fast) homeTimer = setTimeout(() => { if (home) { Object.assign(G, home); home = null; } }, 2200);
+      orbit = 0;
+      if (cine && !fast) homeTimer = setTimeout(() => { if (home) { Object.assign(G, home); home = null; } }, 2600);
       return;
     }
     if (e.k === 'mv') {
@@ -629,7 +691,7 @@
   // ---------- ciclo ----------
   const v3 = new THREE.Vector3();
   function tick(dt) {
-    time += dt;
+    time += dt; if (orbit) G.y += orbit * dt;
     if (menu) { G.tx = Math.sin(time * .045) * 11; G.tz = Math.cos(time * .03) * 2.5; G.d = 13; G.p = .7; G.y = Math.sin(time * .02) * .25; }
     const k = 1 - Math.exp(-dt * (menu ? 1.2 : 5));
     for (const key in C) C[key] += (G[key] - C[key]) * k;

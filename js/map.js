@@ -219,6 +219,20 @@
 
   const frame = () => new Promise(r => setTimeout(r, 0));
 
+  // immagini NASA (Blue Marble e rilievo GEBCO), ritagliate sulla stessa proiezione della mappa
+  function loadPix(src) {
+    return new Promise(res => {
+      const im = new Image(); im.onerror = () => res(null);
+      im.onload = () => {
+        try {
+          const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+          const sy = (90 - LAT0) / 180 * im.height, sh = (LAT0 - LAT1) / 180 * im.height;
+          g.drawImage(im, 0, sy, im.width, sh, 0, 0, W, H); res(g.getImageData(0, 0, W, H).data);
+        } catch (e) { res(null); }
+      };
+      im.src = src;
+    });
+  }
   async function build(features, progress) {
     const N = W * H;
     progress(0.08, 'Disegno i confini reali');
@@ -259,6 +273,8 @@
     for (let i = 0; i < N; i++) { const t = tid[i]; if (!t || t === 255) continue; const b = best[t - 1]; b.n++; if (dB[i] > b.d) { b.d = dB[i]; b.x = i % W; b.y = (i / W) | 0; } }
     TERR.forEach((t, i) => { t.cx = best[i].x + .5; t.cy = best[i].y + .5; t.r = best[i].d; t.area = best[i].n; t.adj = [...ADJ[i]].sort((a, b) => a - b); });
 
+    progress(0.45, 'Carico la Terra vista dal satellite');
+    const [SAT, ELV] = await Promise.all([loadPix('img/terra.jpg'), loadPix('img/rilievo.jpg')]);
     progress(0.5, 'Modello il rilievo');
     // griglia ridotta per montagne e climi
     const QW = W / 4, QH = Math.ceil(H / 4), qR = new Float32Array(QW * QH), qA = new Float32Array(QW * QH), qJ = new Float32Array(QW * QH);
@@ -273,6 +289,7 @@
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const i = y * W + x; if (!tid[i]) continue;
+        if (ELV) { const e = ELV[i * 4] / 255; hgt[i] = .85 * Math.pow(e, .95) * Math.min(1, dC[i] / 9 + .15) + fbm(x / 6, y / 6, 2) * .012; continue; }
         const r = samp(qR, x, y);
         let h = fbm(x / 70, y / 70, 4) * .1 + fbm(x / 14, y / 14, 3) * .05;
         if (r > .01) { const rn = 1 - Math.abs(2 * fbm(x / 22, y / 22, 4) - 1); h += r * (.45 + .8 * rn * rn); }
@@ -288,6 +305,16 @@
       const la = yLat(y + .5), al = Math.abs(la);
       for (let x = 0; x < W; x++) {
         const i = y * W + x, o = i * 4, t = tid[i];
+        if (!t && SAT) {
+          const k = 1.25; px[o] = Math.min(255, SAT[o] * k + 4); px[o + 1] = Math.min(255, SAT[o + 1] * k + 8); px[o + 2] = Math.min(255, SAT[o + 2] * k + 14); px[o + 3] = 255; continue;
+        }
+        if (t && SAT) {
+          let r = SAT[o], gg = SAT[o + 1], b = SAT[o + 2];
+          const l = (r + gg + b) / 3; r = l + (r - l) * 1.12; gg = l + (gg - l) * 1.12; b = l + (b - l) * 1.12; // un filo più di colore
+          const hW = x > 0 ? hgt[i - 1 - W] || 0 : hgt[i], hE = hgt[i + 1 + W] || 0;
+          const sh = Math.max(.7, Math.min(1.3, 1.08 + (hW - hE) * 3));
+          px[o] = Math.min(255, Math.max(0, r * sh)); px[o + 1] = Math.min(255, Math.max(0, gg * sh)); px[o + 2] = Math.min(255, Math.max(0, b * sh)); px[o + 3] = 255; continue;
+        }
         if (!t) {
           const d = dC[i], n = vn(x / 40, y / 40) * .5 + vn(x / 9, y / 9) * .25;
           c[0] = P.shallow[0]; c[1] = P.shallow[1]; c[2] = P.shallow[2];
