@@ -13,6 +13,42 @@
 
   const w2 = (px, py) => new THREE.Vector3((px / M.W - .5) * BW, 0, (py / M.H - .5) * BH);
   const wait = ms => new Promise(r => setTimeout(r, ms));
+  // ---------- rilievo 3D ----------
+  const GX = 768, GY = Math.round(GX * M.H / M.W), HS = .6, LAND = .035;
+  let HG = null; // altezze della griglia (GX+1)*(GY+1)
+  function hAt(x, z) {
+    if (!HG) return 0;
+    const fx = Math.min(GX - .001, Math.max(0, (x / BW + .5) * GX)), fz = Math.min(GY - .001, Math.max(0, (z / BH + .5) * GY));
+    const xi = fx | 0, zi = fz | 0, u = fx - xi, v = fz - zi, i = zi * (GX + 1) + xi;
+    return HG[i] * (1 - u) * (1 - v) + HG[i + 1] * u * (1 - v) + HG[i + GX + 1] * (1 - u) * v + HG[i + GX + 2] * u * v;
+  }
+  function buildHeights(B) {
+    HG = new Float32Array((GX + 1) * (GY + 1));
+    const sx = (M.W - 1) / GX, sy = (M.H - 1) / GY;
+    for (let j = 0; j <= GY; j++) for (let i = 0; i <= GX; i++) {
+      const cx = i * sx, cy = j * sy; let h = 0, land = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const x = Math.min(M.W - 1, Math.max(0, Math.round(cx + dx * sx * .5))), y = Math.min(M.H - 1, Math.max(0, Math.round(cy + dy * sy * .5))), k = y * M.W + x;
+        n++; if (B.tid[k]) { land++; h += B.hgt[k]; }
+      }
+      HG[j * (GX + 1) + i] = land ? (h / land) * HS * (land / n) + LAND * (land / n) : -.025;
+    }
+    // piazzole piane al centro di ogni territorio, così le unità poggiano bene
+    M.TERR.forEach(t => {
+      const wx = (t.cx / M.W - .5) * BW, wz = (t.cy / M.H - .5) * BH, rw = t.r * BW / M.W, R = Math.max(.45, Math.min(.85, rw * 1.1));
+      const gi = (wx / BW + .5) * GX, gj = (wz / BH + .5) * GY, ri = R / BW * GX + 1, rj = R / BH * GY + 1;
+      let base = 0, n = 0;
+      for (let j = Math.max(0, gj - ri | 0); j <= Math.min(GY, gj + ri | 0); j++) for (let i = Math.max(0, gi - ri | 0); i <= Math.min(GX, gi + ri | 0); i++) {
+        const d = Math.hypot((i - gi) / GX * BW, (j - gj) / GY * BH); if (d < R * .6) { base += HG[j * (GX + 1) + i]; n++; }
+      }
+      base = Math.max(LAND, Math.min(.16, n ? base / n : LAND));
+      for (let j = Math.max(0, gj - ri | 0); j <= Math.min(GY, gj + ri | 0); j++) for (let i = Math.max(0, gi - ri | 0); i <= Math.min(GX, gi + ri | 0); i++) {
+        const d = Math.hypot((i - gi) / GX * BW, (j - gj) / GY * BH), k = j * (GX + 1) + i; if (d >= R || HG[k] < 0) continue;
+        const w = d < R * .6 ? 1 : 1 - (d - R * .6) / (R * .4), q = w * w * (3 - 2 * w);
+        HG[k] = HG[k] * (1 - q) + base * q;
+      }
+    });
+  }
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   // ---------- texture procedurali ----------
@@ -142,10 +178,10 @@
   function setTankOwner(t, p) { t.userData.colored.forEach(m => m.material = bodyMats[p]); t.userData.owner = p; }
 
   // ---------- tabellone ----------
-  const VS = `varying vec2 vUv; varying vec3 vW; void main(){ vUv=vec2(uv.x,1.-uv.y); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
+  const VS = `varying vec2 vUv; varying vec3 vW; varying vec3 vN; void main(){ vUv=vec2(uv.x,1.-uv.y); vN=normal; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
   const FS = `
   uniform sampler2D tCol,tId,tDist,tOwn,tSt; uniform float uT; uniform vec3 uCam;
-  varying vec2 vUv; varying vec3 vW;
+  varying vec2 vUv; varying vec3 vW; varying vec3 vN;
   float h21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
   float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+1.),f.x),f.y);}
   void main(){
@@ -164,6 +200,9 @@
     } else if(id<254.5){
       vec2 lu=vec2((id-.5)/64.,.5);
       vec4 o=texture2D(tOwn,lu); vec4 st=texture2D(tSt,lu);
+      vec3 NN=normalize(vN); float df=max(dot(NN,L),0.);
+      col*=.5+.62*df+.18*NN.y;
+      col+=vec3(1.,.95,.85)*smoothstep(.13,.3,vW.y)*.05;
       float lum=dot(col,vec3(.3,.59,.11));
       col=mix(col,o.rgb*(.45+lum*1.05),.58*o.a);
       col=mix(col,o.rgb*1.15,o.a*.5*exp(-d*.4));
@@ -175,9 +214,10 @@
       float b=1.-smoothstep(.3,1.3,d);
       col=mix(col,vec3(.07,.06,.05),b*.8);
     } else {
+      vec3 NN=normalize(vN); col*=.55+.6*max(dot(NN,L),0.)+.15*NN.y;
       float b=1.-smoothstep(.3,1.1,d); col=mix(col*.85,vec3(.1),b*.4);
     }
-    vec2 q=(vUv-.5)*vec2(1.,.55); col*=1.06-.42*dot(q,q);
+    vec2 q=(vUv-.5)*vec2(1.,.55); col*=1.04-.25*dot(q,q);
     gl_FragColor=vec4(col,1.);
   }`;
 
@@ -189,22 +229,33 @@
     ownTex = new THREE.DataTexture(ownData, 64, 1, THREE.RGBAFormat); ownTex.minFilter = ownTex.magFilter = THREE.NearestFilter;
     stTex = new THREE.DataTexture(stData, 64, 1, THREE.RGBAFormat); stTex.minFilter = stTex.magFilter = THREE.NearestFilter;
     boardMat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { tCol: { value: ct }, tId: { value: it }, tDist: { value: dt }, tOwn: { value: ownTex }, tSt: { value: stTex }, uT: { value: 0 }, uCam: { value: new THREE.Vector3() } } });
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(BW, BH), boardMat); plane.rotation.x = -Math.PI / 2; scene.add(plane);
-    // cornice in legno e tavolo
-    const wood = woodTexture(1024, 256, '#4a2c18', '20,10,4'); wood.repeat.set(3, 1);
-    const fm = new THREE.MeshStandardMaterial({ map: wood, roughness: .5, metalness: .05, color: 0xb08860 });
-    const fw = 1.1, fh = .5;
-    [[BW + 2 * fw, fw, 0, -(BH + fw) / 2], [BW + 2 * fw, fw, 0, (BH + fw) / 2], [fw, BH, -(BW + fw) / 2, 0], [fw, BH, (BW + fw) / 2, 0]].forEach(([w, d, x, z]) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, fh, d), fm); m.position.set(x, fh / 2 - .3, z); scene.add(m);
-    });
-    const inner = new THREE.MeshStandardMaterial({ color: 0xc9a24a, metalness: .8, roughness: .35 });
-    [[BW + .16, .08, 0, -(BH + .08) / 2], [BW + .16, .08, 0, (BH + .08) / 2], [.08, BH, -(BW + .08) / 2, 0], [.08, BH, (BW + .08) / 2, 0]].forEach(([w, d, x, z]) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, .06, d), inner); m.position.set(x, .0, z); scene.add(m);
-    });
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(BW, .3, BH), new THREE.MeshStandardMaterial({ color: 0x1a1410 })); slab.position.y = -.18; scene.add(slab);
-    const tw = woodTexture(1024, 1024, '#2a1a10', '8,4,2'); tw.repeat.set(6, 6);
-    const table = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), new THREE.MeshStandardMaterial({ map: tw, roughness: .75, color: 0x8a6a50 }));
-    table.rotation.x = -Math.PI / 2; table.position.y = -.3; scene.add(table);
+    const pg = new THREE.PlaneGeometry(BW, BH, GX, GY); pg.rotateX(-Math.PI / 2);
+    const pa = pg.attributes.position;
+    for (let k = 0; k < pa.count; k++) pa.setY(k, hAt(pa.getX(k), pa.getZ(k)));
+    pg.computeVertexNormals();
+    const plane = new THREE.Mesh(pg, boardMat); scene.add(plane);
+    // il mondo come un plastico: fianchi di roccia e terra sotto la superficie
+    const side = document.createElement('canvas'); side.width = 8; side.height = 256; const sg = side.getContext('2d');
+    const gr = sg.createLinearGradient(0, 0, 0, 256);
+    [[0, '#3d4a2c'], [.05, '#4a3a26'], [.2, '#5b4630'], [.45, '#3e3226'], [.7, '#2c2620'], [1, '#14110e']].forEach(([o, c]) => gr.addColorStop(o, c));
+    sg.fillStyle = gr; sg.fillRect(0, 0, 8, 256);
+    for (let y = 0; y < 256; y += 2) { sg.fillStyle = `rgba(0,0,0,${Math.random() * .18})`; sg.fillRect(0, y, 8, 1 + Math.random() * 2); }
+    const sideMat = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(side), roughness: .95, side: THREE.DoubleSide });
+    const DEP = 1.6, edge = (pts) => {
+      const n = pts.length, v = new Float32Array(n * 6), uv = new Float32Array(n * 4), idx = [];
+      pts.forEach(([x, z], k) => { const h = Math.max(-.025, hAt(x, z)); v.set([x, h, z, x, -DEP, z], k * 6); uv.set([0, 0, 0, 1], k * 4); if (k) { const a = (k - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } });
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(v, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      scene.add(new THREE.Mesh(g, sideMat));
+    };
+    const ex = [], ez = [];
+    for (let i = 0; i <= GX; i++) ex.push(-BW / 2 + BW * i / GX);
+    for (let j = 0; j <= GY; j++) ez.push(-BH / 2 + BH * j / GY);
+    const e = .0005;
+    edge(ex.map(x => [x, -BH / 2 + e])); edge(ex.map(x => [x, BH / 2 - e])); edge(ez.map(z => [-BW / 2 + e, z])); edge(ez.map(z => [BW / 2 - e, z]));
+    // acqua vista di lato: una lastra azzurra appena sotto la superficie
+    const wm = new THREE.MeshStandardMaterial({ color: 0x0d3550, roughness: .3, metalness: .1, transparent: true, opacity: .55 });
+    [[BW, .06, 0, -BH / 2 + .03], [BW, .06, 0, BH / 2 - .03]].forEach(([w, d, x, z]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, .05, d), wm); m.position.set(x, -.03, z); scene.add(m); });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(BW, .05, BH), new THREE.MeshStandardMaterial({ color: 0x0e0c0a })); base.position.y = -DEP; scene.add(base);
     // collegamenti marittimi
     const lm = new THREE.LineDashedMaterial({ color: 0xf3ead8, dashSize: .16, gapSize: .12, transparent: true, opacity: .55 });
     M.SEA.forEach(([a, b]) => {
@@ -214,7 +265,7 @@
         segs = [[l, new THREE.Vector3(-BW / 2, 0, zm)], [r, new THREE.Vector3(BW / 2, 0, zm)]];
       }
       segs.forEach(([p, q]) => {
-        const pts = []; for (let i = 0; i <= 24; i++) { const t = i / 24; pts.push(new THREE.Vector3(p.x + (q.x - p.x) * t, .02 + Math.sin(t * Math.PI) * .12, p.z + (q.z - p.z) * t)); }
+        const pts = []; for (let i = 0; i <= 24; i++) { const t = i / 24; pts.push(new THREE.Vector3(p.x + (q.x - p.x) * t, .03 + Math.max(0, (p.y || 0) + ((q.y || 0) - (p.y || 0)) * t) + Math.sin(t * Math.PI) * .14, p.z + (q.z - p.z) * t)); }
         const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lm); l.computeLineDistances(); scene.add(l);
       });
     });
@@ -226,9 +277,9 @@
     R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.15;
-    scene = new THREE.Scene(); scene.background = new THREE.Color(0x07090c); scene.fog = new THREE.Fog(0x07090c, 45, 120);
+    scene = new THREE.Scene(); scene.background = new THREE.Color(0x0a1420); scene.fog = new THREE.Fog(0x0a1420, 50, 130);
     cam = new THREE.PerspectiveCamera(38, 1, .25, 300);
-    scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3b2a1c, .75));
+    scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x1c2632, .75));
     const key = new THREE.DirectionalLight(0xffe2b8, 1.35); key.position.set(-14, 22, -10); scene.add(key);
     const rim = new THREE.DirectionalLight(0x8fb4ff, .45); rim.position.set(16, 10, 14); scene.add(rim);
     flash = new THREE.PointLight(0xffa040, 0, 4.5, 2); scene.add(flash);
@@ -245,8 +296,9 @@
     mats.shadow = new THREE.MeshBasicMaterial({ map: T.shadow, transparent: true, depthWrite: false });
     buildTankGeo();
     // territori
+    buildHeights(B);
     M.TERR.forEach((t, i) => {
-      const pos = w2(t.cx, t.cy), rw = t.r * BW / M.W, s = Math.max(.55, Math.min(1.05, rw * 2.6));
+      const pos = w2(t.cx, t.cy); pos.y = hAt(pos.x, pos.z); const rw = t.r * BW / M.W, s = Math.max(.55, Math.min(1.05, rw * 2.6));
       const holder = new THREE.Group(); holder.position.copy(pos); holder.userData.yaw = holder.rotation.y = rnd(-.6, .6) + (pos.x > 0 ? Math.PI : 0); scene.add(holder);
       const lbl = document.createElement('div'); lbl.className = 'lbl'; lbl.innerHTML = '<b class="num">0</b><span class="nm"></span>'; lbl.querySelector('.nm').textContent = t.n;
       labelsEl.appendChild(lbl);
@@ -369,10 +421,10 @@
     }
     for (let i = 0; i < (big ? 12 : 7); i++) { const q = pos.clone().add(new THREE.Vector3(rnd(-.15, .15) * s, .1, rnd(-.15, .15) * s)); smokePuff(q, rnd(.6, 1.1) * s * (big ? 1.5 : 1), rnd(2.2, 3.6), true, rnd(.1, .35), rnd(.25, .5)); }
     const ring = new THREE.Mesh(new THREE.RingGeometry(.85, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    ring.rotation.x = -Math.PI / 2; ring.position.set(pos.x, .02, pos.z); ring.userData.disp = 1;
+    ring.rotation.x = -Math.PI / 2; ring.position.set(pos.x, hAt(pos.x, pos.z) + .02, pos.z); ring.userData.disp = 1;
     addP(ring, .5, (o, k) => { const sc = (.1 + k * 1.3) * s * (big ? 1.6 : 1); o.scale.set(sc, sc, sc); o.material.opacity = .8 * (1 - k); });
     const sc = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: T.scorch, transparent: true, depthWrite: false }));
-    sc.rotation.x = -Math.PI / 2; sc.position.set(pos.x + rnd(-.05, .05), .016, pos.z + rnd(-.05, .05)); sc.scale.setScalar(s * (big ? 1.1 : .7)); sc.renderOrder = 1; sc.userData.disp = 1;
+    sc.rotation.x = -Math.PI / 2; sc.position.set(pos.x + rnd(-.05, .05), hAt(pos.x, pos.z) + .016, pos.z + rnd(-.05, .05)); sc.scale.setScalar(s * (big ? 1.1 : .7)); sc.renderOrder = 1; sc.userData.disp = 1;
     addP(sc, 9, (o, k) => { o.material.opacity = k < .1 ? k * 10 : 1 - (k - .1) / .9; });
     shake(big ? .32 : .16);
     window.SFX && SFX.boom(big);
@@ -533,6 +585,10 @@
       const w = worldAt(e.clientX, e.clientY, true);
       if (w) { const t = 1 - nd / G.d; G.tx += (w.x - G.tx) * t; G.tz += (w.z - G.tz) * t; clampT(); }
       G.d = nd;
+      if (dy < 0) { // avvicinandosi la visuale si inclina, così si vedono montagne e rilievi
+        const fd = fitDist(), pt = .74 + .28 * Math.max(0, Math.min(1, (nd - 4) / (fd - 4)));
+        if (G.p > pt) G.p += (pt - G.p) * .3;
+      }
       if (dy > 0) { // allontanandosi il tavolo torna pian piano al centro, così non si perde mai fuori schermo
         const fd = fitDist(), k = Math.max(0, Math.min(1, (nd / fd - .62) / .38)) ** 2, ox = insetR / 2 * (2 * fd * Math.tan(cam.fov * Math.PI / 360) / innerHeight);
         G.tx += (ox - G.tx) * k; G.tz += (.6 - G.tz) * k; G.p += (1.02 - G.p) * k; G.y += (0 - G.y) * k;
@@ -558,7 +614,9 @@
     }
     ray.setFromCamera({ x: x / innerWidth * 2 - 1, y: -(y / innerHeight) * 2 + 1 }, c);
     const o = ray.ray.origin, d = ray.ray.direction; if (d.y >= 0) return null;
-    const t = -o.y / d.y; return new THREE.Vector3(o.x + d.x * t, 0, o.z + d.z * t);
+    let h = 0, wx = 0, wz = 0;
+    for (let k = 0; k < (target ? 1 : 6); k++) { const t = (h - o.y) / d.y; wx = o.x + d.x * t; wz = o.z + d.z * t; h = Math.max(0, hAt(wx, wz)); }
+    return new THREE.Vector3(wx, h, wz);
   }
   SC.pick = (x, y) => {
     const w = worldAt(x, y); if (!w) return -1;
@@ -566,7 +624,7 @@
     if (px < 0 || py < 0 || px >= M.W || py >= M.H) return -1;
     const id = tidArr[py * M.W + px]; return id && id < 255 ? id - 1 : -1;
   };
-  SC.focusOn = (i, d = 9) => { if (i < 0) return; G.tx = tv[i].pos.x; G.tz = tv[i].pos.z + .5; G.d = d; };
+  SC.focusOn = (i, d = 9) => { if (i < 0) return; G.tx = tv[i].pos.x; G.tz = tv[i].pos.z + .5; G.d = d; G.p = Math.min(G.p, .74 + .03 * d); };
 
   // ---------- ciclo ----------
   const v3 = new THREE.Vector3();

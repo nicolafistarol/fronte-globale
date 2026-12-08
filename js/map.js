@@ -318,7 +318,7 @@
     for (let i = 0; i < N; i++) dist[i] = Math.min(255, dB[i] * 24);
     if (unmapped.length) console.info('Terre neutrali:', unmapped.join(', '));
     progress(0.95, 'Preparo il tabellone');
-    return { canvas: cv, tid, dist };
+    return { canvas: cv, tid, dist, hgt };
   }
 
   window.MAPDATA = { W, H, LAT0, LAT1, CONTS, TERR, IDX, N: TERR.length, SEA: SEA.map(([a, b]) => [IDX[a], IDX[b]]), build, lonX, latY,
