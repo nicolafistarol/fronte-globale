@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fronte Globale</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: un tavolo da comando di notte, serio e cinematografico
+   IDEA: il plastico di uno stato maggiore, mappa in rilievo dentro una cornice di legno e ottone
+   PICTURE: il tabellone 3D stesso, con carri e battaglie, occupa tutto lo schermo
+   COLOUR and TYPE: inchiostro notturno, vetro scuro, ottone #d9b46a come accento; Saira Condensed per numeri e titoli, Inter per il testo
+   LAYOUT: tabellone a tutto schermo, comandi a vetro ai bordi, una sola barra d'azione in basso */
+:root{color-scheme:dark;--ink:#eef0f2;--mute:#9aa3ad;--glass:rgba(12,15,20,.78);--line:rgba(255,255,255,.09);--brass:#d9b46a;--red:#e0503f}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#07090c;color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}input,textarea{-webkit-user-select:text;user-select:text}
+#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#gl:active{cursor:grabbing}
+#vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 45%,transparent 55%,rgba(0,0,0,.55) 100%)}
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lbl{position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:center;gap:2px;will-change:transform;transition:opacity .2s}
+.num{min-width:26px;height:26px;padding:0 6px;border-radius:13px;display:grid;place-items:center;font:700 15px/1 'Saira Condensed',sans-serif;color:#fff;background:radial-gradient(circle at 35% 30%,#2b313a,#0c0f13);border:2px solid var(--pc,#777);box-shadow:0 2px 8px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.5)}
+.nm{font:600 12px/1.1 Inter,sans-serif;color:#fff;text-shadow:0 1px 3px #000,0 0 6px #000;white-space:nowrap;opacity:0;transition:opacity .2s}
+#labels.near .nm,.lbl.hl .nm{opacity:1}
+#labels.far .num{min-width:21px;height:21px;font-size:12.5px;border-width:1.5px;padding:0 4px}
+.lbl.hl .num{transform:scale(1.18);box-shadow:0 0 0 3px rgba(255,220,140,.5),0 2px 10px #000}
+.lbl.pulse .num{animation:pulse .5s ease}
+@keyframes pulse{40%{transform:scale(1.45)}}
+.glass{background:var(--glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.hidden{display:none!important}
+#top{position:fixed;left:14px;top:14px;display:flex;gap:12px;align-items:center;padding:8px 14px 8px 10px;max-width:calc(100vw - 230px)}
+#top .chip{width:34px;height:34px;border-radius:9px;flex:none;box-shadow:inset 0 0 0 2px rgba(255,255,255,.25)}
+#top b{font:600 20px/1.05 'Saira Condensed',sans-serif;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#top small{color:var(--mute);font-size:13px}
+#top .tobj{display:block;margin-top:5px;padding:4px 9px;border-radius:8px;border:1px solid rgba(217,180,106,.5);background:rgba(217,180,106,.12);color:#f1e3c2;font-size:13px;text-align:left;cursor:pointer;white-space:normal;max-width:340px}
+#top .tobj.hidden{display:none}
+#tools{position:fixed;right:14px;top:14px;display:flex;gap:8px}
+.ib{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;cursor:pointer;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(12px)}
+.ib svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8}
+.ib.off{color:var(--mute)}
+.ib:hover{border-color:rgba(217,180,106,.6)}
+#side{position:fixed;right:14px;top:70px;width:214px;padding:8px;display:flex;flex-direction:column;gap:4px;max-height:calc(100vh - 190px)}
+#side .sh{display:flex;align-items:center;gap:6px;padding:0 2px 4px;font:600 15px 'Saira Condensed',sans-serif;color:var(--mute)}
+#side .sh span{flex:1}
+.mini{height:30px;min-width:30px;padding:0 9px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);cursor:pointer;font-size:12.5px;font-weight:600}
+.mini.on{background:var(--brass);color:#1c1508}
+#side.min{width:auto}
+#side.min .sh span{display:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips b{display:flex;align-items:center;gap:5px;padding:3px 8px 3px 5px;border-radius:14px;background:rgba(255,255,255,.06);font:600 14px 'Saira Condensed',sans-serif}
+.chips b.cur{box-shadow:inset 0 0 0 1px var(--brass)}
+.chips b.dead{opacity:.35}
+.chips i{width:10px;height:10px;border-radius:50%}
+.pl{display:grid;grid-template-columns:8px 1fr auto;gap:7px;align-items:center;padding:4px 6px;border-radius:8px;font-size:13.5px}
+.pl .note{font-size:11.5px}
+.pl.cur{background:rgba(255,255,255,.07);box-shadow:inset 0 0 0 1px rgba(217,180,106,.45)}
+.pl.dead{opacity:.4;text-decoration:line-through}
+.pl i{width:8px;height:24px;border-radius:3px}
+.pl .n{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl .s{font:600 14px 'Saira Condensed',sans-serif;color:var(--mute);text-align:right;white-space:nowrap}
+#log{margin-top:4px;border-top:1px solid var(--line);padding-top:8px;overflow:auto;font-size:12.5px;color:var(--mute);display:flex;flex-direction:column-reverse;gap:4px;min-height:60px;max-height:200px}
+#bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:10px 12px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px)}
+#bar .msg{padding:0 6px;font-size:14.5px;max-width:420px}
+#bar .msg b{font-family:'Saira Condensed',sans-serif;font-size:18px;color:var(--brass)}
+.btn{height:44px;padding:0 16px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{background:rgba(255,255,255,.12)}
+.btn.pri{background:linear-gradient(#e3c27c,#b8913f);color:#1c1508;border-color:#f0d79e}
+.btn.red{background:linear-gradient(#e0624f,#a83324);border-color:#f08a78}
+.btn:disabled{opacity:.4;cursor:default}
+.seg{display:flex;border:1px solid rgba(255,255,255,.14);border-radius:11px;overflow:hidden}
+.seg button{height:44px;min-width:44px;padding:0 10px;border:0;background:transparent;cursor:pointer;font:600 16px 'Saira Condensed',sans-serif}
+.seg button.on{background:var(--brass);color:#1c1508}
+.seg button:disabled{opacity:.3}
+:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+#tinfo{position:fixed;left:14px;bottom:16px;width:300px;padding:12px 14px;pointer-events:none;transition:opacity .2s}
+#tinfo h3{margin:0;font:600 22px/1.1 'Saira Condensed',sans-serif}
+#tinfo .tag{display:inline-block;margin:6px 6px 0 0;padding:2px 8px;border-radius:20px;font-size:12px;background:rgba(255,255,255,.08);color:#d8dde2}
+#tinfo p{margin:8px 0 0;color:#c5cbd1;font-size:13.5px}
+#tinfo .own{margin-top:8px;display:flex;gap:8px;align-items:center;font-weight:600}
+#tinfo .own i{width:12px;height:12px;border-radius:3px}
+#dice{position:fixed;left:14px;bottom:84px;display:flex;gap:18px;padding:10px 14px;max-width:calc(100vw - 28px);pointer-events:none;opacity:0;transition:opacity .25s}
+#dice.show{opacity:1}
+#dice{flex-wrap:wrap;justify-content:center}
+#dice .res{flex-basis:100%;text-align:center;font:600 14px Inter;color:var(--fg,#eee);margin-top:2px}
+#dice .res b{font-size:16px}#dice .res b.r{color:#ff6b5a}#dice .res b.g{color:#8fdc7a}
+#dice .side{display:flex;flex-direction:column;align-items:center;gap:6px}
+#dice .who{font:600 13px Inter;color:var(--mute);max-width:140px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dice .row{display:flex;gap:8px;flex-wrap:nowrap}
+.die{width:40px;height:40px;border-radius:10px;position:relative;box-shadow:inset 0 -4px 0 rgba(0,0,0,.25),0 4px 10px rgba(0,0,0,.5);transition:opacity .3s,transform .3s}
+.die.a{background:linear-gradient(145deg,#ef5a46,#a92a1d)}
+.die.d{background:linear-gradient(145deg,#4f8ff0,#1f4fa8)}
+.die i{position:absolute;width:9px;height:9px;border-radius:50%;background:#fff;box-shadow:inset 0 1px 1px rgba(0,0,0,.3)}
+.die.roll{animation:roll .12s linear infinite}
+.die.lose{opacity:.35;transform:scale(.86)}
+.die.win{box-shadow:0 0 0 3px #ffe08a,0 0 18px rgba(255,220,120,.8)}
+@keyframes roll{0%{transform:rotate(-14deg) translateY(-3px)}50%{transform:rotate(12deg) translateY(2px)}100%{transform:rotate(-14deg) translateY(-3px)}}
+#dice .vs{align-self:center;font:700 22px 'Saira Condensed',sans-serif;color:var(--brass)}
+#banner{position:fixed;left:0;right:0;top:74px;text-align:center;pointer-events:none;opacity:0;transform:scale(.96);transition:opacity .35s,transform .5s}
+#banner.show{opacity:1;transform:none}
+#banner .t{display:inline-block;padding:8px 34px;font:700 clamp(22px,2.8vw,32px)/1.05 'Saira Condensed',sans-serif;color:#fff;text-shadow:0 3px 18px rgba(0,0,0,.8);background:linear-gradient(90deg,transparent,rgba(0,0,0,.6) 18%,rgba(0,0,0,.6) 82%,transparent);border-top:2px solid var(--bc,#d9b46a);border-bottom:2px solid var(--bc,#d9b46a)}
+#banner .s{margin-top:5px;font-size:14px;color:#e6e6e6;text-shadow:0 2px 8px #000}
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);padding:10px 16px;opacity:0;transition:opacity .25s;pointer-events:none;font-weight:500}
+#toast.show{opacity:1}
+#modal{position:fixed;inset:0;display:grid;place-items:center;background:rgba(3,5,8,.45);padding:16px;z-index:10}
+#modal .card{width:min(560px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:22px 22px 18px}
+#modal h2{margin:0 0 4px;font:700 34px/1.05 'Saira Condensed',sans-serif}
+#modal h3{margin:18px 0 8px;font:600 20px 'Saira Condensed',sans-serif;color:var(--brass)}
+#modal p{margin:6px 0;color:#c9cfd5}
+.lead{color:var(--mute)}
+.stack{display:flex;flex-direction:column;gap:10px;margin-top:16px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.field{height:44px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(0,0,0,.35);font-size:16px}
+.prow{display:grid;grid-template-columns:28px minmax(0,1fr) 112px 104px 40px;gap:8px;align-items:center;margin-top:8px}
+.prow .sw{width:28px;height:28px;border-radius:7px}
+.code{font:700 52px/1 'Saira Condensed',sans-serif;letter-spacing:.12em;color:var(--brass)}
+.note{font-size:13px;color:var(--mute)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin-top:10px}
+.tc{border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px;cursor:pointer;background:linear-gradient(160deg,#f2e8d2,#d8c7a1);color:#2a2010;text-align:center;min-height:130px;display:flex;flex-direction:column;justify-content:space-between}
+.tc.on{outline:3px solid var(--brass);transform:translateY(-3px)}
+.tc svg{width:56px;height:56px;margin:4px auto;fill:#3a2c14}
+.tc small{font-weight:600;font-size:12px}
+.vals{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:13.5px;color:#c9cfd5;margin-top:8px}
+.rng{width:100%;height:44px;accent-color:var(--brass)}
+.big{font:700 44px 'Saira Condensed',sans-serif;text-align:center;color:var(--brass)}
+#loading{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;background:radial-gradient(ellipse at 50% 40%,#18202b,#06080b);z-index:20;transition:opacity .8s}
+#loading .t{font:700 clamp(40px,8vw,76px)/1 'Saira Condensed',sans-serif;color:#f1e3c2;text-shadow:0 4px 30px rgba(217,180,106,.35)}
+#loading .bar{width:min(360px,70vw);height:4px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}
+#loading .bar i{display:block;height:100%;width:0;background:var(--brass);transition:width .3s}
+#loading small{color:var(--mute)}
+@media(max-width:760px){#side{display:none}#side.open{display:flex;top:124px;right:10px;width:calc(100vw - 20px)}#tinfo{display:none}#top{top:64px;max-width:calc(100vw - 28px)}#bar{bottom:10px}#bar .msg{width:100%;text-align:center}.prow{grid-template-columns:24px minmax(0,1fr) minmax(0,1fr) 40px}.prow [data-i]{grid-column:2/4;grid-row:1}.prow [data-del]{grid-column:4;grid-row:1}.prow .sw{grid-row:1}.prow .ty{grid-column:2;grid-row:2}.prow [data-c]{grid-column:3;grid-row:2}#dice{left:10px;right:10px;max-width:none;gap:10px;padding:8px 10px}#banner{top:128px}.die{width:36px;height:36px}}
+@media(min-width:761px){#sideBtn{display:none}}
+@media(prefers-reduced-motion:reduce){.die.roll{animation:none}.lbl.pulse .num{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="vig"></div>
+<div id="labels"></div>
+<div id="top" class="glass hidden"><div class="chip" id="tChip"></div><div><b id="tName">—</b><small id="tPhase"></small><button id="tObj" class="tobj hidden"></button></div></div>
+<div id="tools" class="hidden">
+  <button class="ib" id="sideBtn" title="Giocatori"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M16 11a3 3 0 1 0 0-6M17 14c2.5.5 4 2.8 4 6"/></svg></button>
+  <button class="ib" id="objBtn" title="Obiettivo segreto"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".8"/></svg></button>
+  <button class="ib" id="cineBtn" title="Cinematica"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></button>
+  <button class="ib" id="musBtn" title="Musica"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></button>
+  <button class="ib" id="sndBtn" title="Effetti sonori"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg></button>
+  <button class="ib" id="viewBtn" title="Vista d'insieme (0)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <button class="ib" id="rulesBtn" title="Regole"><svg viewBox="0 0 24 24"><path d="M5 4h10l4 4v12H5z"/><path d="M9 11h6M9 15h6"/></svg></button>
+  <button class="ib" id="menuBtn" title="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+</div>
+<aside id="side" class="glass hidden"><div class="sh"><span>Giocatori</span><button class="mini" id="logBtn">Diario</button><button class="mini" id="minBtn" aria-label="Riduci il pannello">–</button></div><div id="plist"></div><div id="log" class="hidden"></div></aside>
+<div id="tinfo" class="glass" style="opacity:0"></div>
+<div id="dice" class="glass"></div>
+<div id="banner"><div class="t" id="bT"></div><div class="s" id="bS"></div></div>
+<div id="bar" class="glass hidden"></div>
+<div id="toast" class="glass"></div>
+<div id="modal" class="hidden"><div class="card glass" id="mcard"></div></div>
+<div id="loading"><div class="t">Fronte Globale</div><div class="bar"><i id="ldBar"></i></div><small id="ldTxt">Carico la mappa del mondo…</small></div>
+<script>window.echarts={registerMap:function(n,d){window.__WORLD=d}};</script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@4.9.0/map/js/world.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="js/net-p2p.js"></script>
+<script src="js/map.js"></script>
+<script src="js/game.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
