@@ -19,7 +19,7 @@
     let B;
     try { B = await M.build(window.__WORLD.features, prog); } catch (e) { console.error(e); prog(0, 'Errore nella costruzione della mappa'); return; }
     SCENE.init($('gl'), B, $('labels'));
-    SCENE.hooks = { click: onClick, hover: onHover, dice: showDice, cont: (ci, p) => { const pl = S && S.players[p]; if (pl) banner(window.MAPDATA.CONTS[ci].n + ' conquistata', pl.name + ' controlla il continente: +' + window.MAPDATA.CONTS[ci].b + ' armate a turno', Gm.COLORS[pl.color].c, 2600); } };
+    SCENE.hooks = { click: onClick, hover: onHover, dice: showDice, dragFrom, dragTo, cont: (ci, p) => { const pl = S && S.players[p]; if (pl) banner(window.MAPDATA.CONTS[ci].n + ' conquistata', pl.name + ' controlla il continente: +' + window.MAPDATA.CONTS[ci].b + ' armate a turno', Gm.COLORS[pl.color].c, 2600); } };
     SCENE.setPalette(Gm.COLORS.map(c => c.c));
     SCENE.sync(null); SCENE.setMenu(true);
     prog(1, 'Pronto');
@@ -113,7 +113,7 @@
     if (!prev || prev.status === 'lobby' || !prev.own) {
       const wasLobby = prev && prev.status === 'lobby';
       closeModal(); SCENE.setMenu(false); SCENE.setPalette(S.players.map(p => Gm.COLORS[p.color].c)); SCENE.sync(S);
-      lastSeq = wasLobby ? 0 : S.seq; queue = []; showHud(true); if (wasLobby && S.mode === 'obj') setTimeout(objModal, 1800);
+      lastSeq = wasLobby ? 0 : S.seq; queue = []; showHud(true); if (!store.get('fg_hint_cmd', false)) { store.set('fg_hint_cmd', true); setTimeout(() => toast('Novità: doppio clic su un territorio per la visuale da comandante (Esc per uscire). Trascina dal tuo territorio al nemico per attaccare.'), 2600); } if (wasLobby && S.mode === 'obj') setTimeout(objModal, 1800);
     }
     ingest();
   }
@@ -133,6 +133,8 @@
     const pl = S.players[e.p], bot = pl && pl.bot, fast = blitz || (bot && fastBots);
     if (e.k === 'turn') {
       sel = tgt = -1;
+      if (!e.setup) { dayClock += 1 / (4 * Math.max(1, S.players.filter(q => q.alive !== false).length)); SCENE.setTime((.3 + dayClock) % 1); SCENE.turnTick(); }
+      if (!e.setup && e.p === meIdx()) bulletin();
       const me = mode === 'online' && S.players[e.p].uid === NET.me;
       if (!e.setup || mode === 'online') banner(me ? 'Tocca a te' : 'Turno di ' + pl.name, e.setup ? 'Schieramento: 3 armate' : 'Turno ' + S.turn, Gm.COLORS[pl.color].c, bot ? 700 : 1500);
       if (me) SFX.alarm();
@@ -142,6 +144,7 @@
     if (e.k === 'elim') { banner(S.players[e.p].name + ' eliminato', 'da ' + S.players[e.by].name, '#e0503f', 2200); SFX.boom(true); await wait(800); return; }
     if (e.k === 'tr') { toast(S.players[e.p].name + ' gioca un tris: +' + e.v + ' armate'); return; }
     if (e.k === 'win') { banner('Vittoria!', S.players[e.p].name + ' conquista il fronte', Gm.COLORS[S.players[e.p].color].c, 4000); SFX.horn(); await SCENE.play(e, { cine, fast: false }); setTimeout(gameOverModal, 1800); return; }
+    if (e.k === 'at') radioAt(e);
     if (e.k === 'at' || e.k === 'mv' || e.k === 'pl') await SCENE.play(e, { cine: cine && !(bot && fastBots), fast });
   }
   function save() { if (mode === 'local' && S) store.set('fg_local', S); }
@@ -191,6 +194,38 @@
         break;
     }
     tinfo(i); hl(); render();
+  }
+  // ---------------- radio di guerra ----------------
+  let dayClock = 0, rep = { lost: [], won: [], hit: new Set() }, lastAlarm = '';
+  function radio(text) {
+    const el = $('radio'); el.querySelector('.rt').textContent = text; el.classList.add('show');
+    clearTimeout(radio.t); radio.t = setTimeout(() => el.classList.remove('show'), 4200);
+  }
+  function radioAt(e) {
+    const me = meIdx(); if (me < 0) return;
+    const was = SCENE.terr(e.t) ? SCENE.terr(e.t).owner : -1, tn = M.TERR[e.t].n;
+    if (e.c && e.p === me) { radio('Obiettivo conquistato: ' + tn + '.'); return; }
+    if (e.c && was === me) { rep.lost.push(tn); radio('Abbiamo perso ' + tn + '!'); return; }
+    if (was === me && e.p !== me) { rep.hit.add(tn); const key = e.f + '>' + e.t; if (key !== lastAlarm) { lastAlarm = key; radio('Siamo sotto attacco in ' + tn + '!'); } }
+  }
+  function bulletin() {
+    lastAlarm = '';
+    const p = [];
+    if (rep.lost.length) p.push('abbiamo perso ' + rep.lost.join(', '));
+    const held = [...rep.hit].filter(n => !rep.lost.includes(n)); if (held.length) p.push('abbiamo respinto attacchi in ' + held.join(', '));
+    radio(p.length ? 'Rapporto dal fronte: ' + p.join('; ') + '. A voi gli ordini, comandante.' : 'Rapporto dal fronte: nessuna perdita. A voi gli ordini, comandante.');
+    rep = { lost: [], won: [], hit: new Set() };
+  }
+  // ---------------- ordini trascinando una freccia ----------------
+  function dragFrom(i) {
+    if (!S || !S.own || !mine() || pumping) return false;
+    return (S.phase === 'attack' || S.phase === 'fortify') && S.own[i] === S.cur && S.arm[i] > 1;
+  }
+  function dragTo(f, t) {
+    if (!S || t < 0 || t === f || !mine()) return;
+    if (!Gm.adj(f, t)) { toast('Questo territorio non confina con ' + M.TERR[f].n); return; }
+    if (S.phase === 'attack' && S.own[t] !== S.cur) { sel = f; tgt = t; diceN = Math.min(3, S.arm[f] - 1); hl(); render(); doAttack(); return; }
+    if (S.phase === 'fortify' && S.own[t] === S.cur) { sel = f; hl(); render(); fortifyModal(f, t); return; }
   }
   function targets() {
     if (!S || !S.own || sel < 0 || !mine()) return [];
@@ -513,7 +548,7 @@
     $('cl').onclick = back || closeModal;
   }
   function setupTools() {
-    const upd = () => { $('cineBtn').classList.toggle('off', !cine); $('sndBtn').classList.toggle('off', !SFX.on); $('musBtn').classList.toggle('off', !SFX.musicOn); };
+    const upd = () => { SCENE.vibrate = SFX.on; $('cineBtn').classList.toggle('off', !cine); $('sndBtn').classList.toggle('off', !SFX.on); $('musBtn').classList.toggle('off', !SFX.musicOn); };
     $('musBtn').onclick = () => { SFX.init(); const on = SFX.toggleMusic(); upd(); toast(on ? 'Musica attiva' : 'Musica spenta'); };
     $('tObj').onclick = objModal;
     $('cineBtn').onclick = () => { cine = !cine; store.set('fg_cine', cine); upd(); toast(cine ? 'Inquadrature cinematografiche attive' : 'Inquadrature cinematografiche disattivate'); };
