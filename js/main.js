@@ -32,7 +32,7 @@
   // ---------------- rete ----------------
   async function initNet() {
     try {
-      if (!window.claude || !claude.use) { if (window.P2PDB) Object.assign(NET, { ok: true, p2p: true, db: P2PDB, me: P2PDB.me }); return; }
+      if (!window.claude || !claude.use) { if (window.RELAYDB) Object.assign(NET, { ok: true, p2p: true, db: RELAYDB, me: RELAYDB.me }); return; }
       const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
       if (!db || !user) return;
       const me = await user.id(); if (!me) return;
@@ -49,7 +49,7 @@
       let st; try { st = JSON.parse(snap.data().s); } catch (e) { return; }
       if (!st || !st.players) return;
       if (!S || mode !== 'online' || (st.v || 0) > (S.v || 0)) adopt(st);
-    }, err => { clearTimeout(t); toast(err.code === 'disconnected' ? err.message : err.code === 'not_found' ? 'Partita non trovata: chi l\'ha creata deve tenere la pagina aperta' : 'Connessione alla partita interrotta (' + err.code + ')'); });
+    }, err => { clearTimeout(t); toast(err.code === 'disconnected' ? err.message : 'Connessione alla partita interrotta (' + err.code + ')'); });
   }
   async function pushNet() {
     if (mode !== 'online' || !NET.ref) return;
@@ -91,7 +91,7 @@
   async function joinOnline(code, name) {
     code = code.trim().toUpperCase(); if (!/^[A-Z0-9]{4,8}$/.test(code)) return toast('Codice non valido');
     NET.ref = NET.db.doc('games/' + code);
-    let snap; try { snap = await NET.ref.get(); } catch (e) { return toast(e.code === 'not_found' ? 'Nessuna partita con questo codice: chi l\'ha creata deve avere la pagina aperta' : 'Errore di connessione, riprova'); }
+    let snap; try { snap = await NET.ref.get(); } catch (e) { return toast(e.code === 'unavailable' ? 'Server di gioco non raggiungibile: controlla la connessione e riprova' : 'Errore di connessione, riprova'); }
     if (!snap.exists) return toast('Nessuna partita con questo codice');
     mode = 'online'; S = null; NET.code = code; store.set('fg_code', code);
     try {
@@ -395,7 +395,7 @@
       <div class="stack"><label>Il tuo nome in partita<br><input class="field" id="nm" maxlength="18" value="${esc(name)}" style="width:100%"></label>
       <button class="btn pri" id="create">Crea una nuova partita</button>
       <div class="row"><input class="field" id="code" placeholder="Codice, es. K7QXM" maxlength="8" style="flex:1;text-transform:uppercase"><button class="btn" id="join">Entra</button></div>
-      <p class="note">${NET.p2p ? 'Gli amici aprono questo stesso sito, non serve nessun account. Chi crea la partita deve tenere la pagina aperta finché si gioca.' : 'Gli amici aprono questa stessa pagina su claude.ai. Per poter giocare devono essere invitati come Editor dal menu Condividi della pagina.'}</p>
+      <p class="note">${NET.p2p ? 'Gli amici aprono questo stesso sito, non serve nessun account. La partita resta salvata: si può chiudere la pagina e rientrare dopo.' : 'Gli amici aprono questa stessa pagina su claude.ai. Per poter giocare devono essere invitati come Editor dal menu Condividi della pagina.'}</p>
       <button class="btn" id="back">Indietro</button></div>`, false);
     const nm = () => { const v = $('nm').value.trim().slice(0, 18) || 'Comandante'; store.set('fg_name', v); return v; };
     $('create').onclick = () => createOnline(nm());
