@@ -239,10 +239,11 @@
   function renderBar() {
     const b = $('bar'); if (!S || !S.own) return;
     const p = S.players[S.cur];
-    if (S.status === 'over') { b.innerHTML = `<span class="msg"><b>${esc(S.players[S.win].name)}</b> ha vinto.</span><button class="btn pri" data-a="new">Nuova partita</button>`; return bind(b); }
+    if (S.status === 'over') { b.innerHTML = `<span class="msg"><b>${esc(S.players[S.win].name)}</b> ha vinto.</span>${S.mode === 'obj' ? '<button class="btn" data-a="over">Obiettivi di tutti</button>' : ''}<button class="btn pri" data-a="new">Nuova partita</button>`; return bind(b); }
     if (!mine()) {
       const who = ctrl(S.cur) === 'bot' ? 'il bot sta pensando' : mode === 'online' ? 'in attesa della sua mossa' : '';
-      b.innerHTML = `<span class="msg">Turno di <b>${esc(p.name)}</b> · ${PH[S.phase]}${who ? ' — ' + who : ''}</span>`; return;
+      const me = meIdx(), extra = me >= 0 && S.players[me].alive !== false ? `<button class="btn" data-a="cards">Le mie carte (${S.players[me].cards.length})</button>` + (S.mode === 'obj' ? '<button class="btn" data-a="obj">Obiettivo</button>' : '') : '';
+      b.innerHTML = `<span class="msg">Turno di <b>${esc(p.name)}</b> · ${PH[S.phase]}${who ? ' — ' + who : ''}</span>` + extra; return bind(b);
     }
     const mycards = p.cards.length;
     let h = '';
@@ -283,6 +284,7 @@
       if (a === 'movemodal') moveModal();
       if (a === 'autosetup') { const n = Math.min(3 - S.step, S.left[S.cur]); for (let k = 0; k < n; k++) { const b = Gm.botAct(S, 0); if (!b || !act(b)) break; } }
       if (a === 'new') showMenu();
+      if (a === 'over') gameOverModal();
       render();
     });
   }
@@ -456,18 +458,25 @@
     '<svg viewBox="0 0 64 64"><rect x="16" y="22" width="40" height="10" rx="4" transform="rotate(-18 36 27)"/><circle cx="22" cy="44" r="10"/><circle cx="22" cy="44" r="3" fill="#d8c7a1"/><path d="M10 54h28v4H10z"/></svg>',
     '<svg viewBox="0 0 64 64"><path d="M32 6l7 16 17 2-13 11 4 17-15-9-15 9 4-17L8 24l17-2z"/></svg>'];
   function cardsModal() {
-    const p = S.players[S.cur], pick = new Set();
+    const idx = mine() ? S.cur : meIdx(); if (idx < 0) return;
+    const p = S.players[idx], pick = new Set(), now = idx === S.cur && mine() && S.phase === 'reinforce';
     const draw = () => {
-      const set = [...pick].map(i => p.cards[i]), v = set.length === 3 ? Gm.tradeVal(set) : 0, bonus = set.filter(c => c >= 0 && S.own[c] === S.cur).length * 2;
-      modal(`<h2>Carte territorio</h2><p class="lead">Scegli 3 carte per giocare un tris durante i rinforzi.</p>
+      const set = [...pick].map(i => p.cards[i]), v = set.length === 3 ? Gm.tradeVal(set) : 0, bonus = set.filter(c => c >= 0 && S.own[c] === idx).length * 2;
+      modal(`<h2>Carte territorio</h2><p class="lead">${now ? 'Scegli 3 carte per giocare un tris.' : 'Le tue carte. Il tris si gioca nella fase rinforzi del tuo turno.'}</p>
         <div class="cards">${p.cards.map((c, i) => `<div class="tc ${pick.has(i) ? 'on' : ''}" data-c="${i}"><small>${Gm.SYM[Gm.sym(c)]}</small>${ICON[Gm.sym(c)]}<small>${c >= 0 ? esc(M.TERR[c].n) : 'Jolly'}</small></div>`).join('') || '<p class="note">Nessuna carta: ne ricevi una alla fine di ogni turno in cui conquisti almeno un territorio.</p>'}</div>
         <div class="vals"><span>3 cannoni</span><b>4</b><span>3 fanti</span><b>6</b><span>3 cavalieri</span><b>8</b><span>Fante, cavaliere e cannone</span><b>10</b><span>Jolly e 2 carte uguali</span><b>12</b><span>Per ogni carta di un territorio che possiedi</span><b>+2</b></div>
-        <div class="row" style="margin-top:16px;justify-content:space-between"><button class="btn" id="cl">Chiudi</button><button class="btn pri" id="tr" ${v && S.phase === 'reinforce' ? '' : 'disabled'}>${v ? `Gioca il tris (+${v + bonus})` : 'Gioca il tris'}</button></div>`);
+        <div class="row" style="margin-top:16px;justify-content:space-between"><button class="btn" id="cl">Chiudi</button><button class="btn pri" id="tr" ${v && now ? '' : 'disabled'}>${v ? `Gioca il tris (+${v + bonus})` : 'Gioca il tris'}</button></div>`);
       $('mcard').querySelectorAll('[data-c]').forEach(x => x.onclick = () => { const i = +x.dataset.c; pick.has(i) ? pick.delete(i) : pick.size < 3 && pick.add(i); draw(); });
       $('cl').onclick = closeModal;
-      $('tr').onclick = () => { if (act({ t: 'tr', c: set })) closeModal(); };
+      $('tr').onclick = () => { if (now && act({ t: 'tr', c: set })) closeModal(); };
     };
     draw();
+  }
+  function meIdx() { // il giocatore che sta guardando questo schermo (-1 se più umani sullo stesso schermo)
+    if (!S || !S.players) return -1;
+    if (mode === 'online') return S.players.findIndex(p => p.uid === NET.me);
+    const h = S.players.map((p, i) => p.bot ? -1 : i).filter(i => i >= 0);
+    return h.length === 1 ? h[0] : -1;
   }
   function myObj() { // giocatore di cui si può mostrare l'obiettivo senza svelarlo ad altri
     if (!S || S.mode !== 'obj' || !S.own) return -1;
@@ -486,7 +495,8 @@
   function gameOverModal() {
     if (!S || S.status !== 'over') return;
     const w = S.players[S.win];
-    modal(`<h2>${esc(w.name)} ha vinto</h2><p class="lead">${S.mode === 'obj' ? 'Obiettivo: ' + esc(Gm.OBJ[w.obj].d) : 'Il mondo intero è sotto un solo comando.'} Partita chiusa al turno ${S.turn}.</p>
+    const objs = S.mode === 'obj' ? `<h3 style="margin-top:16px">Obiettivi segreti</h3><div class="objs">${S.players.map((q, i) => `<div class="pl${i === S.win ? ' cur' : ''}${q.alive === false ? ' dead' : ''}"><i style="background:${Gm.COLORS[q.color].c}"></i><div><div class="n">${esc(q.name)}${i === S.win ? ' <span class="note">vincitore</span>' : q.alive === false ? ' <span class="note">eliminato</span>' : ''}</div><div class="note">${Gm.OBJ[q.obj] ? esc(Gm.OBJ[q.obj].d) : '—'}</div></div></div>`).join('')}</div>` : '';
+    modal(`<h2>${esc(w.name)} ha vinto</h2><p class="lead">${S.mode === 'obj' ? 'Obiettivo: ' + esc(Gm.OBJ[w.obj].d) : 'Il mondo intero è sotto un solo comando.'} Partita chiusa al turno ${S.turn}.</p>${objs}
       <div class="row" style="margin-top:18px;justify-content:space-between"><button class="btn" id="cl">Guarda il tabellone</button><button class="btn pri" id="nw">Nuova partita</button></div>`);
     $('cl').onclick = closeModal; $('nw').onclick = () => { if (mode === 'local') store.set('fg_local', null); else store.set('fg_code', null); showMenu(); };
   }
